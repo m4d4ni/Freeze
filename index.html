@@ -389,7 +389,7 @@ const setMood=(el,m='')=>{const p=el&&(el.classList.contains('pen')?el:el.queryS
 // Sound: recorded instruments, made by tools/music. One file holds every small sound, three files hold the music.
 const Sound=(()=>{
 const T=ART.sounds,on={sound:true,music:true,mvol:.7,svol:.8};let ac=null,fx,mus,bank=null,now=null,want='waltz';const raw={},ready={};
-const bytes=n=>raw[n]||(raw[n]=fetch(art(n+'.mp3')).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{delete raw[n];throw e}));
+const bytes=n=>raw[n]||(raw[n]=fetch(art(n+'.mp3')).then(r=>{if(!r.ok&&r.status)throw 0;return r.arrayBuffer()}) /* the iPhone app hands over sounds without a status */.catch(e=>{delete raw[n];throw e}));
 const decode=n=>ready[n]||(ready[n]=bytes(n).then(b=>new Promise((ok,no)=>{const p=ac.decodeAudioData(b.slice(0),ok,no);if(p&&p.catch)p.catch(no)})).catch(e=>{delete ready[n];throw e}));
 const loud=v=>v*v*1.9;
 function wake(){try{if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=new A();fx=ac.createGain();mus=ac.createGain();fx.connect(ac.destination);mus.connect(ac.destination);levels(0);decode('sfx').then(b=>bank=b).catch(()=>{})}
@@ -1265,6 +1265,7 @@ const picture=n=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.
 function finish(id,cut){if(id!==run)return;run++;const cv=$('film');B.add('settled');B.remove('film','titled','reel');cv.hidden=true;cv.width=cv.height=1;$('skip')&&$('skip').remove();setTimeout(()=>B.remove('settled'),900);over(cut)}
 // hat: what he wears. done(cut): cut is true when the player did not wait for the end
 async function play(hat,done){
+  Pal.leave(); // the home screen has just called him out. Without this he stands on the pond for a moment before he hides
   const id=++run,cv=$('film'),g=cv.getContext('2d'),name=$('name');over=done;B.remove('settled');B.add('film','reel');name.classList.remove('drop');cv.hidden=false;cv.style.transition='none';cv.style.opacity=0;
   const s=document.createElement('button');s.id='skip';s.setAttribute('aria-label','Skip the opening');document.body.append(s);s.onclick=()=>finish(id,true);
   const box=$('stage').getBoundingClientRect(),k=Math.min(1290,Math.round(box.width*Math.min(3,window.devicePixelRatio||1)))/FW;cv.width=Math.round(FW*k);cv.height=Math.round(FH*k);
@@ -1308,9 +1309,10 @@ const word=t=>B&&B.G.shape&&B.G.shape.word==='tile'?t.replace(/\bsquare(s?)\b/g,
 let quiet=0;const hush=on=>$('say').classList.toggle('off',on),SAY={set text(t){$('say').textContent=word(t);hush(!t);clearTimeout(quiet);if(!B||!B.hint&&!B.tip&&!B.done)quiet=setTimeout(()=>{if(B&&!B.hint&&B.look<0&&!B.done)hush(true)},9000)},get text(){return $('say').textContent}};
 
 // ---- saved progress ----
-const fresh=()=>({v:2,j:{},d:{},e:{size:0,twist:0,num:{},done:{}},rush:0,solved:0,perfect:0,hat:1,last:[0,0],cur:null,own:[0,1],set:{v:2,sound:true,music:true,mvol:.7,svol:.8,sym:false,fit:false,cross:false}});
+const phone=window.Phone||null,buzz=(what,ms=0)=>{if(phone&&st.set.buzz)setTimeout(()=>phone.buzz(what),ms)}; // only in the app, see app/phone.js
+const fresh=()=>({v:2,j:{},d:{},e:{size:0,twist:0,num:{},done:{}},rush:0,solved:0,perfect:0,hat:1,last:[0,0],cur:null,own:[0,1],set:{v:2,sound:true,music:true,mvol:.7,svol:.8,sym:false,fit:false,cross:false,buzz:true}});
 let st=fresh(),scr='home',B=null,view=0,calM=null;
-const save=()=>{if(B&&B.mode!=='r')st.cur=B.done||!B.marks.size&&B.P.every((p,i)=>p<0||B.G.given.includes(i))?null:{id:B.id,P:B.P,marks:[...B.marks],miss:B.miss,hints:B.hints};try{localStorage.setItem('first-freeze-2',JSON.stringify(st))}catch(e){}};
+const save=()=>{if(B&&B.mode!=='r')st.cur=B.done||!B.marks.size&&B.P.every((p,i)=>p<0||B.G.given.includes(i))?null:{id:B.id,P:B.P,marks:[...B.marks],miss:B.miss,hints:B.hints};const text=JSON.stringify(st);try{localStorage.setItem('first-freeze-2',text)}catch(e){}if(phone)phone.save(text)};
 function load(d){let s=d&&d.st?d.st:null,old=null;if(!s)try{s=JSON.parse(localStorage.getItem('first-freeze-2'))}catch(e){}
   if(s&&s.v===2){const f=fresh();st={...f,...s,e:{...f.e,...s.e},set:{...f.set,...s.set,...((s.set||{}).v===2?{}:{v:2,music:true})}};return}
   try{old=JSON.parse(localStorage.getItem('first-freeze'))}catch(e){} // progress from the first version of the game
@@ -1439,7 +1441,7 @@ function double(x){
   snap();const old=B.K;B.P[t]=x;for(const a of G.cells[t])B.marks.delete(a);B.look=-1;
   const now=Engine.known(G,placed()),fresh=[...now.keys()].filter(y=>!old.has(y)&&G.S[y]!==t&&B.P[G.S[y]]<0),to=[...new Set(fresh.map(y=>G.S[y]))].map(i=>NAME[i]),v=G.cells[t].map(y=>Engine.arrive(G,t,x,y));
   B.note=`${cap(NAME[t])} is solved. `+(to.length?`Its numbers crossed into ${list(to)}.`:'No new numbers this time. Tap a solved color to see its numbers on the cracks.');
-  B.place={i:t,fresh};paint();Sound.steps(Math.min(...v),Math.max(...v),B.time);if(fresh.length)setTimeout(()=>Sound.cross(fresh.length),B.time.land+B.time.step*Math.max(...v)+300);const left=B.P.filter(p=>p<0).length;if(left)setTimeout(()=>{if(B&&B.G===G&&!B.done)feel(left===1&&G.k>2?'eager':'cheer',1,'glad')},still?0:240);setTimeout(()=>{if(B&&!B.done&&!B.hint)setMood($('pen'))},1500)}
+  B.place={i:t,fresh};paint();Sound.steps(Math.min(...v),Math.max(...v),B.time);buzz('land',B.time.land);if(fresh.length)setTimeout(()=>Sound.cross(fresh.length),B.time.land+B.time.step*Math.max(...v)+300);const left=B.P.filter(p=>p<0).length;if(left)setTimeout(()=>{if(B&&B.G===G&&!B.done)feel(left===1&&G.k>2?'eager':'cheer',1,'glad')},still?0:240);setTimeout(()=>{if(B&&!B.done&&!B.hint)setMood($('pen'))},1500)}
 function miss(x){ // a wrong snowflake never stays, and the game says why
   const G=B.G,t=G.S[x],C=G.cells.map((c,i)=>B.P[i]>=0?[B.P[i]]:c.filter(a=>isOpen(B.K,a))),w=Engine.reasons(G,C,B.K,t,x,Engine.WHY)[0];
   B.miss++;B.look=-1;Sound.wrong();pond.shake(x);feel('oops',2,'worry');const text=w?'Not here. '+because(G,t,w):'Not here. Nothing on the board ruled this square out yet, so it was a guess. Keep both squares open until a number or a crack decides.';
@@ -1494,7 +1496,7 @@ $('hok').onclick=()=>{const h=B&&B.hint;if(!h)return;if(h.wrong)return closeHint
 function finish(){
   const G=B.G,b=B,s=rate(),perfect=!B.miss&&!B.hints,before=owned(),lead=B.time?B.time.land+B.time.step*3+260:0;B.done=true;$('tools').classList.add('gone');$('hintbar').hidden=true;$('tools').hidden=false;
   const T=G.T.map((t,x)=>t===Engine.ROCK?-1:Math.min(...G.A.map((_,i)=>Engine.arrive(G,i,B.P[i],x)))),max=Math.max(...T),step=still?0:95;
-  if(B.mode==='r'){setTimeout(()=>{if(B===b)pond.win(T)},still?0:260);Sound.win();return rushSolved()}
+  if(B.mode==='r'){setTimeout(()=>{if(B===b)pond.win(T)},still?0:260);Sound.win();buzz('win',still?0:260);return rushSolved()}
   st.solved++;let first=false,was=0;const p=B.id.split(':'),pf=o=>{was=o&&o.p;return perfect||was?1:0};
   if(B.mode==='j'){const k=p[1]+'-'+p[2],o=st.j[k];first=!o;st.j[k]={s:Math.max(s,o?o.s:0),m:o?o.m:0,x:Math.min(b.miss,o&&o.x!==undefined?o.x:99),p:pf(o)}}
   else if(B.mode==='d'){const o=st.d[p[1]];st.d[p[1]]={s:Math.max(s,o?o.s:0),m:o?o.m:0,x:Math.min(b.miss,o&&o.x!==undefined?o.x:99),p:pf(o),on:!!(o&&o.on)||p[1]===today()}}
@@ -1502,7 +1504,7 @@ function finish(){
   if(perfect&&!was)st.perfect++;const now=owned(),won=now.filter(i=>!before.includes(i));st.own=now;save();
   const at=(ms,f)=>setTimeout(()=>{if(B===b&&pond)f()},still?0:lead+ms),end=max*step;
   at(0,()=>{pond.win(T,Pal.here('play'));SAY.text=B.tip&&B.tip.win||(perfect?'Perfect freeze!':'The whole pond is frozen!');feel('jumps',4,'happy',1)});for(let i=0;i<=max;i++)at(i*step,()=>Sound.ring(i));
-  at(end+240,()=>{Sound.win();if(!still)for(let i=0;i<16;i++){const f=document.createElement('img');f.src=art('flake.webp');f.alt='';f.className='fall';f.style.left=(i*6.1+1)+'%';f.style.width=14+i%4*5+'px';f.style.animationDelay=(i*7%16)*60+'ms';$('yard').append(f);setTimeout(()=>f.remove(),3600)}});
+  at(end+240,()=>{Sound.win();buzz('win');if(!still)for(let i=0;i<16;i++){const f=document.createElement('img');f.src=art('flake.webp');f.alt='';f.className='fall';f.style.left=(i*6.1+1)+'%';f.style.width=14+i%4*5+'px';f.style.animationDelay=(i*7%16)*60+'ms';$('yard').append(f);setTimeout(()=>f.remove(),3600)}});
   // then he comes down to the pond, sweeps the snow away and slides over the ice. A tap skips it.
   const read=B.tip&&B.tip.win&&first?1500:0,over=()=>{$('skiptip').hidden=true;if(B===b){pond.clean();result(s,perfect,won)}};
   setTimeout(()=>{if(B!==b)return;const act=Pal.perform($('play'),{pond,snow:G.S.flatMap((t,x)=>t===Engine.SNOW?[x]:[]),ice:G.S.flatMap((t,x)=>t===Engine.ROCK?[]:[x])});if(!act)return setTimeout(over,still?0:1500+read);if(!read)hush(true);$('skiptip').hidden=st.solved>6;act.then(()=>setTimeout(over,120))},still?50:lead+Math.max(420,end+120)+read*.6)}
@@ -1544,13 +1546,13 @@ function rules(){
   T=[['Rocks','Ice flows around rocks, so the steps go around them too.',()=>{const G=U(2,1);return[G,G.A,{}]}],['Late snowflakes','A small tag shows where a color starts when that is higher than 0. This yellow snowflake is 2, so a yellow 3 is 1 step away from it. A snowflake can\'t touch a color that starts later, and rule 4 only counts for colors that start at the same number.',()=>{const G=U(3,0);return[G,G.A,{}]}],['Fresh snow','Snow hides a color, never holds a snowflake, and numbers can\'t cross it. When you are stuck, tap a solved color and use its numbers on the cracks.',()=>{const G=U(4,0);return[G,some(G,[0]),{}]}],['Other board shapes','Endless has seven boards. On honeycomb, snowflake, round and broken ice boards, tiles touch only along their sides, so there are no diagonals. Ring and heart boards count corners, like the classic board.',()=>{const R=Engine.rng(8);let b=null;while(!b)b=Engine.attemptShape(Pond.spec('hex',0,1,1),R);const G=Engine.build(b);return[G,G.A,{}]}]];
   $('rules').innerHTML=`<button class="close" aria-label="Close">${ICON.mark}</button><h2>How to solve a pond</h2><ol><li>Start at a white number.</li><li>Cross out every square that breaks a rule.</li><li>When one square is left in a color, double tap it.</li><li>Its numbers cross into the next color. Go there.</li><li>No new numbers? Tap a solved color and look at the cracks.</li></ol>${[...L,...T].map(([t,x],i)=>`${i===5?'<h2 style="margin-top:26px">Twists on the way</h2>':''}<h3>${i<5?i+1+'. ':''}${t}</h3><p>${x}</p><div class="mini"><div id="rb${i}"></div></div>`).join('')}<h3>Stars</h3><p>Three stars for no wrong snowflakes. Each wrong one costs a star. Hints never cost stars, but a perfect freeze needs none.</p>`;
   $('rules').showModal();[...L,...T].forEach(([,,f],i)=>{const[G,P,o]=f(),q=Pond.make($('rb'+i),G,{name:NAME,live:false,most:50,sym:st.set.sym});q.size($('rules').clientWidth-34,330);q.set({P,K:K(G,P),marks:new Set(),...o},true)});$('rules').scrollTop=0;document.activeElement.blur()}
-function prefs(){const R=[['sym','Shapes on colors','A small shape on each color, if colors are hard to tell apart'],['fit','Extra help: squares that fit','Tap a number or a crack, and the squares that fit light up'],['cross','Extra help: crosses','Tap a solved color, and squares that its cracks rule out get a red cross']],V=[['music','mvol','Music','music'],['sound','svol','Sounds','sound']];
-  $('prefs').innerHTML=`<button class="close" aria-label="Close">${ICON.mark}</button><h2>Settings</h2>${V.map(([on,v,t,ic])=>{const x=st.set[on]?Math.round(st.set[v]*100):0;return`<label class="vol">${ICON[ic]}<span>${t}</span><input type="range" min="0" max="100" value="${x}" data-v="${v}" data-on="${on}" style="--v:${x}%" aria-label="${t} volume"></label>`}).join('')}${R.map(([k,t,x])=>`<button class="sw" role="switch" aria-checked="${!!st.set[k]}" data-s="${k}"><span>${t}<small>${x}</small></span><i></i></button>`).join('')}<button class="wide" id="again">Watch the opening again</button><p style="margin-top:16px;font-size:15px;color:var(--soft)">${plural(st.solved,'board')} solved, ${plural(st.perfect,'perfect freeze')}. Progress is saved in this browser.</p><button class="wide" id="wipe">Erase all progress</button>`;if(!$('prefs').open)$('prefs').showModal();document.activeElement.blur()}
+function prefs(){const R=[...(phone?[['buzz','Vibration','A light tap when a snowflake lands and when a board is solved']]:[]),['sym','Shapes on colors','A small shape on each color, if colors are hard to tell apart'],['fit','Extra help: squares that fit','Tap a number or a crack, and the squares that fit light up'],['cross','Extra help: crosses','Tap a solved color, and squares that its cracks rule out get a red cross']],V=[['music','mvol','Music','music'],['sound','svol','Sounds','sound']];
+  $('prefs').innerHTML=`<button class="close" aria-label="Close">${ICON.mark}</button><h2>Settings</h2>${V.map(([on,v,t,ic])=>{const x=st.set[on]?Math.round(st.set[v]*100):0;return`<label class="vol">${ICON[ic]}<span>${t}</span><input type="range" min="0" max="100" value="${x}" data-v="${v}" data-on="${on}" style="--v:${x}%" aria-label="${t} volume"></label>`}).join('')}${R.map(([k,t,x])=>`<button class="sw" role="switch" aria-checked="${!!st.set[k]}" data-s="${k}"><span>${t}<small>${x}</small></span><i></i></button>`).join('')}<button class="wide" id="again">Watch the opening again</button><p style="margin-top:16px;font-size:15px;color:var(--soft)">${plural(st.solved,'board')} solved, ${plural(st.perfect,'perfect freeze')}. Progress is saved ${phone?'on this phone':'in this browser'}.</p><button class="wide" id="wipe">Erase all progress</button>`;if(!$('prefs').open)$('prefs').showModal();document.activeElement.blur()}
 const sounds=()=>{Object.assign(Sound.on,{sound:st.set.sound,music:st.set.music,mvol:st.set.mvol,svol:st.set.svol});Sound.tune();const on=st.set.sound||st.set.music;$('snd').innerHTML=on?ICON.sound:ICON.mute;$('snd').setAttribute('aria-pressed',on);$('snd').setAttribute('aria-label',on?'Turn all sound off':'Turn sound on')};
 $('rules').onclick=e=>{if(e.target===$('rules')||e.target.closest('.close')){Sound.back();$('rules').close()}};
 $('prefs').addEventListener('input',e=>{const d=e.target.dataset;if(!d.v)return;const x=+e.target.value;e.target.style.setProperty('--v',x+'%');st.set[d.on]=x>0;if(x)st.set[d.v]=x/100;sounds()});
 $('prefs').addEventListener('change',e=>{if(e.target.dataset.v){save();if(e.target.dataset.v==='svol')Sound.star(1)}});
-$('prefs').onclick=e=>{const b=e.target.closest('[data-s]');if(e.target===$('prefs')||e.target.closest('.close')){Sound.back();return $('prefs').close()}if(b){const k=b.dataset.s;st.set[k]=!st.set[k];save();Sound.tap();b.setAttribute('aria-checked',st.set[k]);if(B&&!B.done){if(k==='sym'){mount(B.G);fit()}paint()}}
+$('prefs').onclick=e=>{const b=e.target.closest('[data-s]');if(e.target===$('prefs')||e.target.closest('.close')){Sound.back();return $('prefs').close()}if(b){const k=b.dataset.s;st.set[k]=!st.set[k];save();Sound.tap();if(k==='buzz')buzz('land');b.setAttribute('aria-checked',st.set[k]);if(B&&!B.done){if(k==='sym'){mount(B.G);fit()}paint()}}
   if(e.target.id==='again'){$('prefs').close();show('home');Opening.play(st.hat,arrive)}
   if(e.target.id==='wipe'){if(e.target.dataset.sure){B=null;st=fresh();save();sounds();$('prefs').close();show('home')}else{e.target.dataset.sure=1;e.target.textContent='Tap again to erase everything';e.target.style.cssText='background:var(--red);color:#fff'}}};
 $('snd').onclick=()=>{const on=!(st.set.sound||st.set.music);st.set.sound=st.set.music=on;save();sounds();Sound.tap()};$('set').onclick=()=>{Sound.tap();prefs()};$('helpb').onclick=()=>{Sound.open();rules()};
@@ -1566,10 +1568,11 @@ $('name').style.aspectRatio=ART.title.ratio;$('name').innerHTML=ART.title.letter
 if(!still)$('flakes').innerHTML=Array.from({length:22},(_,i)=>{const z=3+i*5%6;return`<i class="fl" style="left:${(i*37+11)%100}%;width:${z}px;height:${z}px;--dx:${(i*53)%90-45}px;animation-duration:${(17-z*1.3+i%5).toFixed(1)}s;animation-delay:${(-i*1.7).toFixed(1)}s"></i>`}).join('');
 function arrive(cut){if(cut&&scr==='home')Pal.at('home',$('stage'),{hat:st.hat,act:'wave'});setMood($('pose'),'newhat');if(st.hat)setTimeout(()=>Sound.pop(),380);setTimeout(()=>{if(scr==='home')setMood($('pose'),'wave')},700);setTimeout(()=>{if(scr==='home')setMood($('pose'))},2700)}
 const start=d=>{load(d);if(!HATS[st.hat])st.hat=1;sounds();const c=d&&d.scr==='play'&&st.cur,back=d&&d.scr;show(c?'home':d&&PARENT[d.scr]?d.scr:'home',d&&d.view);if(c)open(c.id);
+  if(phone)Sound.wake(); // the app may play music without a tap, so it starts with the opening. Browsers don't allow that
   if(!back&&!still)Opening.play(st.hat,cut=>{arrive(cut);Sound.fetch()});else Sound.fetch();
   setTimeout(()=>['piece','given','rock0','rock1','rock2','star','nostar'].forEach(n=>Pond.pic(n)),5000)};
 const hot=window.claude&&window.claude.hot;if(hot&&hot.snapshot)hot.snapshot(()=>({st,scr,view}));
-if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data);
+if(hot&&hot.ready)hot.ready(start);else if(phone)phone.ready(()=>start());else start(hot&&hot.data);
 
 }
 </script>
